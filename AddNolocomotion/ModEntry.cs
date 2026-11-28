@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using Elements.Core;
 using HarmonyLib;
 using ResoniteModLoader;
@@ -13,7 +14,7 @@ namespace AddNolocomotion;
 
 public class AddNolocomotion : ResoniteMod 
 {
-    internal const string VERSION_CONSTANT = "1.0.1"; 
+    internal const string VERSION_CONSTANT = "1.1.0"; 
     public override string Name => "Add Nolocomotion";
     public override string Author => "ErrorJan";
     public override string Version => VERSION_CONSTANT;
@@ -26,38 +27,72 @@ public class AddNolocomotion : ResoniteMod
         rmlConfig = GetConfiguration();
         rmlConfig?.Save( true );
         
-        Harmony harmony = new Harmony("ErrorJan.AddNolocomotion");
+        Harmony harmony = new Harmony( "ErrorJan.AddNolocomotion" );
+
+        // Harmony currently does not support runtime async methods. So I have to do this... 
+        // Prolly not that bad, but I liked my method before more
+        // Commenting out more code so when it gets disassembled there are no useless methods to confuse anyone
         
+        PatchProcessor patch1 = harmony.CreateProcessor( AccessTools.Method( typeof( InteractionHandler ), "OpenContextMenu" ) );
+        patch1.AddPrefix( SymbolExtensions.GetMethodInfo( () => CheckMenuOption_Prefix ) );
+        PatchProcessor patch2 = harmony.CreateProcessor( AccessTools.Method( typeof( ContextMenu ), "StartNewMenu" ) );
+        patch2.AddPostfix( SymbolExtensions.GetMethodInfo( () => OnNewMenu_Postfix ) );
+        patch1.Patch();
+        patch2.Patch();
+
+        /*
         // ----
         // we do be making crimes against binary
         // ----
-        
+
         PatchProcessor p1 = harmony.CreateProcessor( AccessTools.Method( typeof( InteractionHandler ), "OpenContextMenu" ) );
         p1.AddTranspiler( SymbolExtensions.GetMethodInfo( () => FindAnonymousClassCreator_Transpiler ) );
         p1.Patch(); // not really patch, but find some methods calling some anonymous functions :3
-        
+
         CryIfNeeded();
-        
-        List<PatchProcessor> p2 = foundMethods.ConvertAll<PatchProcessor>( method => harmony.CreateProcessor( method ) );
-        foundMethods.Clear();
-        p2.ForEach( processor => processor.AddTranspiler( SymbolExtensions.GetMethodInfo( () => FindAnonymousClass_Transpiler ) ) );
-        p2.ForEach( processor => processor.Patch() ); // try finding the class that holds the actual function we want now
-        
-        CryIfNeeded();
-        
+
+        // theoretically not needed anymore due to dotnet10/11's runtime async method
+        //List<PatchProcessor> p2 = foundMethods.ConvertAll<PatchProcessor>( method => harmony.CreateProcessor( method ) );
+        //foundMethods.Clear();
+        //p2.ForEach( processor => processor.AddTranspiler( SymbolExtensions.GetMethodInfo( () => FindAnonymousClass_Transpiler ) ) );
+        //p2.ForEach( processor => processor.Patch() ); // try finding the class that holds the actual function we want now
+        //
+        //CryIfNeeded();
+
         List<PatchProcessor> p3 = foundMethods.ConvertAll<PatchProcessor>( method => harmony.CreateProcessor( method ) );
         foundMethods.Clear();
         p3.ForEach( processor => processor.AddTranspiler( SymbolExtensions.GetMethodInfo( () => AddNoLocomotion_Transpiler ) ) );
         p3.ForEach( processor => processor.Patch() ); // Actually patch what we need
+        */
     }
 
-    private static void CryIfNeeded()
+    private static bool nolocomotionAddScheduled = false;
+    private static void CheckMenuOption_Prefix( object options )
+    {
+        string typeStr = options.ToString() ?? "null";
+        if ( typeStr.Equals( "Locomotion" ) )
+        {
+            Msg( "Scheduled addition of nolocomotion" );
+            nolocomotionAddScheduled = true;
+        }
+    }
+
+    private static void OnNewMenu_Postfix()
+    {
+        if ( nolocomotionAddScheduled )
+        {
+            AddRadialMenuEntryNoLocomotion();
+            nolocomotionAddScheduled = false;
+        }
+    }
+    
+    /*private static void CryIfNeeded()
     {
         if ( foundMethods.Count == 0 )
             Error( "No anonymous methods found!" );
         else
             Msg( "Found " + foundMethods.Count + " methods! :3" );
-    }
+    }*/
 
     [AutoRegisterConfigKey]
     private static readonly 
@@ -66,17 +101,7 @@ public class AddNolocomotion : ResoniteMod
                 "Should the mod be enabled?", 
                 () => true);
 
-    // I tried a simpler method, but it seemed to not work...
-    // is there a way to make it work?
-    // private static void PostFix( object options, float? speedOverride, InteractionHandler __instance ) 
-    // {
-    //     if ( (int)options == 1 && !__instance.IsUserspaceLaserActive )
-    //     {
-    //         AddRadialMenuEntryNoLocomotion();
-    //     }
-    // }
-
-    private static IEnumerable<CodeInstruction> FindAnonymousClassCreator_Transpiler( IEnumerable<CodeInstruction> instructions )
+    /*private static IEnumerable<CodeInstruction> FindAnonymousClassCreator_Transpiler( IEnumerable<CodeInstruction> instructions )
     {
         foreach ( var instruction in instructions ) 
         {
@@ -139,11 +164,11 @@ public class AddNolocomotion : ResoniteMod
                         if ( field == null ) 
                             goto reset;
                         
-                        /* 23.11.2025
+                        / * 23.11.2025
                          * field.FieldType = SyncRefList<ILocomotionModule>
                          * field.ReflectedType = LocomotionController
                          * field.Name = LocomotionModules
-                         */
+                         * /
                         
                         if ( 
                             field.ReflectedType != typeof( LocomotionController ) || 
@@ -237,7 +262,7 @@ public class AddNolocomotion : ResoniteMod
             
             yield return instruction;
         }
-    }
+    }*/
 
     public static void AddRadialMenuEntryNoLocomotion()
     {
@@ -259,6 +284,7 @@ public class AddNolocomotion : ResoniteMod
         ContextMenuItem contextMenuItem = ctxMenu.AddItem( nolocomotionName, ( IAssetProvider<ITexture2D >) null!, btnColor );
         contextMenuItem.Highlight.Value = isCurrentlyNocomotion;
         contextMenuItem.Button.SetupLocalAction( SetNoLocomotion );
+        Msg( "Injected locomotion: Nolocomotion" );
     }
     
     public static void SetNoLocomotion( IButton button, ButtonEventData eventData )
